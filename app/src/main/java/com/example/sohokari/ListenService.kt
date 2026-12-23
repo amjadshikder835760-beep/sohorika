@@ -23,10 +23,18 @@ import android.speech.tts.TextToSpeech
 import java.util.Locale
 
 class ListenService : Service(), RecognitionListener {
-    private val wakeWord = "সহকারী"
+    private val wakeWord = "সহকারি"
     private val handler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
     private lateinit var tts: TextToSpeech
+
+    private var builder: Notification.Builder? = null
+
+    private fun show(status: String) {
+        val b = builder ?: return
+        getSystemService(NotificationManager::class.java)
+            .notify(1, b.setContentText(status).build())
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -40,21 +48,24 @@ class ListenService : Service(), RecognitionListener {
         val stop = PendingIntent.getService(this, 0,
             Intent(this, ListenService::class.java).setAction("STOP"),
             PendingIntent.FLAG_IMMUTABLE)
-        val builder = if (Build.VERSION.SDK_INT >= 26) {
+        val b = if (Build.VERSION.SDK_INT >= 26) {
             getSystemService(NotificationManager::class.java).createNotificationChannel(
                 NotificationChannel("listen", "শোনা", NotificationManager.IMPORTANCE_LOW))
             Notification.Builder(this, "listen")
         } else Notification.Builder(this)
-        val note = builder.setSmallIcon(android.R.drawable.ic_btn_speak_now)
+        builder = b
+        val note = b.setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setContentTitle("সহকারী শুনছে")
             .setContentText("বন্ধ করতে নিচের বোতাম চাপুন")
             .setOngoing(true)
+            .setOnlyAlertOnce(true)
             .addAction(Notification.Action.Builder(null, "বন্ধ করুন", stop).build())
             .build()
         if (Build.VERSION.SDK_INT >= 30)
             startForeground(1, note, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
         else startForeground(1, note)
-        listen(0)
+        if (SpeechRecognizer.isRecognitionAvailable(this)) listen(0)
+        else show("এই ফোনে ভয়েস সার্ভিস নেই। Google অ্যাপ চালু বা আপডেট করুন")
         return START_NOT_STICKY
     }
 
@@ -77,8 +88,12 @@ class ListenService : Service(), RecognitionListener {
         val heard = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
             ?.firstOrNull()?.lowercase() ?: ""
         var delay = 300L
-        if (wakeWord in heard) {
-            val command = heard.substringAfter(wakeWord).trim()
+        show("শুনলাম: " + heard)
+        // the recognizer may spell the wake word with a short vowel or as two words
+        val text = heard.replace('ী', 'ি').replace("সহ কারি", "সহকারি")
+        val at = text.indexOf(wakeWord)
+        if (at >= 0) {
+            val command = text.substring(at + wakeWord.length).trim()
             if (command.isEmpty()) say("বলুন") else run(command)
             delay = 2000L
         }
@@ -86,8 +101,10 @@ class ListenService : Service(), RecognitionListener {
     }
 
     override fun onError(error: Int) {
-        if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) stopSelf()
-        else listen(1000)
+        // 6 = silence, 7 = nothing recognised: both are normal while waiting
+        if (error != SpeechRecognizer.ERROR_SPEECH_TIMEOUT &&
+            error != SpeechRecognizer.ERROR_NO_MATCH) show("সমস্যা কোড: " + error)
+        listen(1000)
     }
 
     override fun onReadyForSpeech(params: Bundle?) {}

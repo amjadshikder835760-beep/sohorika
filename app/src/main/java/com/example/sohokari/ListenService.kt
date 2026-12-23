@@ -23,7 +23,7 @@ import android.speech.tts.TextToSpeech
 import java.util.Locale
 
 class ListenService : Service(), RecognitionListener {
-    private val wakeWord = "সহকারি"
+    private val wakeWord = "জাবের"
     private val handler = Handler(Looper.getMainLooper())
     private var recognizer: SpeechRecognizer? = null
     private lateinit var tts: TextToSpeech
@@ -55,7 +55,7 @@ class ListenService : Service(), RecognitionListener {
         } else Notification.Builder(this)
         builder = b
         val note = b.setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("সহকারী শুনছে")
+            .setContentTitle("জাবের শুনছে")
             .setContentText("বন্ধ করতে নিচের বোতাম চাপুন")
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -89,8 +89,9 @@ class ListenService : Service(), RecognitionListener {
             ?.firstOrNull()?.lowercase() ?: ""
         var delay = 300L
         show("শুনলাম: " + heard)
-        // the recognizer may spell the wake word with a short vowel or as two words
-        val text = heard.replace('ী', 'ি').replace("সহ কারি", "সহকারি")
+        // the recognizer may spell the name in different ways
+        val text = heard.replace("যাবের", "জাবের").replace("জাবির", "জাবের")
+            .replace("jaber", "জাবের")
         val at = text.indexOf(wakeWord)
         if (at >= 0) {
             val command = text.substring(at + wakeWord.length).trim()

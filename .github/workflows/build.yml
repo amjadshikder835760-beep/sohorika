@@ -1,0 +1,150 @@
+name: Build APK
+on: [push, workflow_dispatch]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+      - name: Write project files
+        run: |
+          mkdir -p app/src/main/java/com/example/sohokari
+          cat > settings.gradle <<'EOF'
+          pluginManagement {
+              repositories { google(); mavenCentral(); gradlePluginPortal() }
+          }
+          dependencyResolutionManagement {
+              repositories { google(); mavenCentral() }
+          }
+          rootProject.name = "sohokari"
+          include ':app'
+          EOF
+          cat > app/build.gradle <<'EOF'
+          plugins {
+              id 'com.android.application' version '8.5.2'
+              id 'org.jetbrains.kotlin.android' version '1.9.24'
+          }
+          android {
+              namespace 'com.example.sohokari'
+              compileSdk 34
+              defaultConfig {
+                  applicationId 'com.example.sohokari'
+                  minSdk 24
+                  targetSdk 34
+                  versionCode 1
+                  versionName '1.0'
+              }
+              compileOptions {
+                  sourceCompatibility JavaVersion.VERSION_17
+                  targetCompatibility JavaVersion.VERSION_17
+              }
+              kotlinOptions { jvmTarget = '17' }
+          }
+          EOF
+          cat > app/src/main/AndroidManifest.xml <<'EOF'
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+              <application android:label="সহকারী">
+                  <activity android:name=".MainActivity" android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>
+          EOF
+          cat > app/src/main/java/com/example/sohokari/MainActivity.kt <<'EOF'
+          package com.example.sohokari
+
+          import android.app.Activity
+          import android.content.Intent
+          import android.hardware.camera2.CameraCharacteristics
+          import android.hardware.camera2.CameraManager
+          import android.net.Uri
+          import android.os.Bundle
+          import android.provider.Settings
+          import android.speech.RecognizerIntent
+          import android.speech.tts.TextToSpeech
+          import android.widget.Button
+          import java.util.Locale
+
+          class MainActivity : Activity() {
+              private lateinit var tts: TextToSpeech
+
+              override fun onCreate(savedInstanceState: Bundle?) {
+                  super.onCreate(savedInstanceState)
+                  tts = TextToSpeech(this) { tts.language = Locale("bn", "BD") }
+                  setContentView(Button(this).apply {
+                      text = "🎤 চাপুন আর বলুন"
+                      textSize = 24f
+                      setOnClickListener { listen() }
+                  })
+              }
+
+              private fun listen() {
+                  val i = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH)
+                      .putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                          RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+                      .putExtra(RecognizerIntent.EXTRA_LANGUAGE, "bn-BD")
+                  try { startActivityForResult(i, 1) }
+                  catch (e: Exception) { say("ভয়েস সার্ভিস পাওয়া যায়নি") }
+              }
+
+              override fun onActivityResult(req: Int, res: Int, data: Intent?) {
+                  super.onActivityResult(req, res, data)
+                  if (req != 1 || res != RESULT_OK) return
+                  val cmd = data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)
+                      ?.firstOrNull()?.lowercase() ?: return
+                  run(cmd)
+              }
+
+              private fun run(c: String) {
+                  when {
+                      "টর্চ" in c -> torch("বন্ধ" !in c)
+                      "ওয়াইফাই" in c -> open(Intent(Settings.ACTION_WIFI_SETTINGS))
+                      "ব্লুটুথ" in c -> open(Intent(Settings.ACTION_BLUETOOTH_SETTINGS))
+                      "সেটিং" in c -> open(Intent(Settings.ACTION_SETTINGS))
+                      "কল" in c || "ডায়াল" in c -> open(Intent(Intent.ACTION_DIAL))
+                      "ক্যামেরা" in c -> open(Intent("android.media.action.STILL_IMAGE_CAMERA"))
+                      "ইউটিউব" in c -> web("https://www.youtube.com")
+                      "ফেসবুক" in c -> web("https://www.facebook.com")
+                      else -> web("https://www.google.com/search?q=" + Uri.encode(c))
+                  }
+              }
+
+              private fun web(url: String) = open(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+
+              private fun open(i: Intent) {
+                  try { say("খুলছি"); startActivity(i) }
+                  catch (e: Exception) { say("খুলতে পারলাম না") }
+              }
+
+              private fun torch(on: Boolean) {
+                  try {
+                      val cm = getSystemService(CAMERA_SERVICE) as CameraManager
+                      val id = cm.cameraIdList.first {
+                          cm.getCameraCharacteristics(it)
+                              .get(CameraCharacteristics.FLASH_INFO_AVAILABLE) == true
+                      }
+                      cm.setTorchMode(id, on)
+                  } catch (e: Exception) { say("টর্চ চালু করা গেল না") }
+              }
+
+              private fun say(t: String) { tts.speak(t, TextToSpeech.QUEUE_FLUSH, null, "s") }
+
+              override fun onDestroy() { tts.shutdown(); super.onDestroy() }
+          }
+          EOF
+      - run: gradle :app:assembleDebug
+      - name: Publish APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create v${{ github.run_number }} app/build/outputs/apk/debug/app-debug.apk --title Sohokari --notes APK

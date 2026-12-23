@@ -31,6 +31,7 @@ class ListenService : Service(), RecognitionListener {
     private var builder: Notification.Builder? = null
 
     private fun show(status: String) {
+        getSharedPreferences("jaber", MODE_PRIVATE).edit().putString("status", status).apply()
         val b = builder ?: return
         getSystemService(NotificationManager::class.java)
             .notify(1, b.setContentText(status).build())
@@ -66,6 +67,12 @@ class ListenService : Service(), RecognitionListener {
         else startForeground(1, note)
         if (SpeechRecognizer.isRecognitionAvailable(this)) listen(0)
         else show("এই ফোনে ভয়েস সার্ভিস নেই। Google অ্যাপ চালু বা আপডেট করুন")
+        // a command spoken through the button on the main screen
+        intent?.getStringExtra("command")?.let {
+            show("শুনলাম: " + it)
+            run(it)
+            listen(3000)
+        }
         return START_NOT_STICKY
     }
 
@@ -108,7 +115,7 @@ class ListenService : Service(), RecognitionListener {
         listen(1000)
     }
 
-    override fun onReadyForSpeech(params: Bundle?) {}
+    override fun onReadyForSpeech(params: Bundle?) { show("মাইক তৈরি, এখন বলুন") }
     override fun onBeginningOfSpeech() {}
     override fun onRmsChanged(rmsdB: Float) {}
     override fun onBufferReceived(buffer: ByteArray?) {}
